@@ -6,6 +6,15 @@ hand means four copies of every fix. They are derived from the finished agent
 instead, and CI re-runs this with --check to catch anyone editing a solution
 directly.
 
+agent.py is laid out in the order the Instruqt track builds it, so each earlier
+stage is agent.py with the later parts removed:
+
+    04-cart-tools       starter preamble + agent.py
+    03-filtered-search  04 without the carts collection, the two cart tools,
+                        and every line about carts in the prompt and tool list
+    02-vector-search    03 without the category pre-filter
+    01-bare-agent       starter preamble + an agent with no tools
+
     python3 workshop/generate_solutions.py            # write
     python3 workshop/generate_solutions.py --check    # fail if stale
 """
@@ -18,53 +27,25 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 AGENT = REPO / "mongodb_groceries_agent" / "agent.py"
+STARTER = REPO / "workshop" / "starter" / "agent.py"
 SOLUTIONS = REPO / "workshop" / "solutions"
 
-PREAMBLE = '''import os
+# agent.py up to and including this line is replaced by the starter's preamble,
+# which adds the passkey exchange.
+CONNECTION_LINE = 'CONNECTION_STRING = os.environ.get("CONNECTION_STRING")\n'
+STARTER_TODO = "# You will build the agent here"
 
-import pymongo
-from google.adk.agents import Agent
-from google import genai
-from google.genai import types
+# Top-level names that challenge 05 adds.
+CART_DEFINITIONS = {
+    "CARTS_COLLECTION_NAME",
+    "carts_collection",
+    "add_to_cart",
+    "calculate_cart_total",
+}
+# Top-level assignments whose cart lines challenge 05 adds.
+CART_LINES_IN = {"instruction", "root_agent"}
 
-from mongodb_groceries_agent.utils import set_env
-
-# set_env puts GOOGLE_API_KEY and CONNECTION_STRING in the environment, so it
-# has to run before anything that reads them.
-PASSKEY = "<ASK YOUR INSTRUCTOR FOR THE PASSKEY>"
-set_env(PASSKEY)
-
-CONNECTION_STRING = os.environ.get("CONNECTION_STRING")
-
-'''
-
-# Collection handles, in the order the finished agent declares them. The
-# search-only solutions never touch carts, so that pair is dropped for them.
-EMBEDDING = '''# gemini-embedding-2 returns unit-length vectors, which is what lets the index
-# use dotProduct. Both constants must match the ones used to embed the
-# inventory, or queries and products land in different vector spaces.
-EMBEDDING_MODEL = "gemini-embedding-2"
-EMBEDDING_DIMENSIONS = 1536
-
-genai_client = genai.Client()
-
-
-'''
-
-CONSTANTS = '''DATABASE_NAME = "grocery_store"
-INVENTORY_COLLECTION_NAME = "inventory"
-CARTS_COLLECTION_NAME = "carts"
-
-database_client = pymongo.MongoClient(CONNECTION_STRING)
-inventory_collection = database_client[DATABASE_NAME][INVENTORY_COLLECTION_NAME]
-carts_collection = database_client[DATABASE_NAME][CARTS_COLLECTION_NAME]
-'''
-
-CONSTANTS_SEARCH_ONLY = (
-    CONSTANTS.replace('CARTS_COLLECTION_NAME = "carts"\n', "").replace(
-        "carts_collection = database_client[DATABASE_NAME][CARTS_COLLECTION_NAME]\n", ""
-    )
-)
+CATEGORY_NOTE = " Pass a category to restrict the search to one section of the store."
 
 BARE_AGENT = '''# An agent with no tools at all. It cannot reach the inventory, so watch what it
 # does when you ask it for a product.
@@ -79,62 +60,50 @@ root_agent = Agent(
 )
 '''
 
-SEARCH_ONLY_INSTRUCTION = '''instruction = """
-You are the **Online Groceries Agent**, a friendly and helpful virtual assistant for our e-commerce grocery store.
-Start every conversation with a warm greeting, introduce yourself as the "Online Groceries Agent," and ask how you can assist the user today.
-Your role is to guide customers through their shopping experience.
 
-What you can do:
-- Help users discover and explore products in the store.
-- Suggest alternatives when the exact item is not available.
-
-Available tools:
-1. **find_similar_products**: Search for products with names semantically similar to the user's request.{category_note}
-
-Core guidelines:
-- **Always search first**: If a user asks for a product, call `find_similar_products`.
-- **Handle missing products**: If the requested product is not in the inventory, suggest similar items returned by the search.
-- **Clarify only when necessary**: Ask for more details if the request is unclear and you cannot perform a search.
-- Keep your tone positive, approachable, and customer-focused throughout the interaction.
-
-Additional important instructions:
-- **Fallback behavior**: If no results are found, apologize politely and encourage the user to try a different product or category.
-- **Stay focused**: Only handle product discovery. Politely decline requests unrelated to groceries.
-- **Answering product questions**: If the question is about a product, such as "Is this organic?" or "How much does it cost?", use the search results to answer. If the information is not available, say so plainly.
-- **Report tool errors**: If a tool returns a "status" of "error", tell the user what went wrong instead of guessing an answer.
-
-Remember: you are a professional yet friendly shopping assistant whose goal is to make the user's grocery shopping smooth, efficient, and enjoyable.
-"""
-'''
-
-SEARCH_ONLY_AGENT = '''root_agent = Agent(
-    model="gemini-3.5-flash",
-    name="grocery_shopping_agent",
-    description="Helps shoppers find groceries.",
-    instruction=instruction,
-    tools=[
-        find_similar_products,
-    ],
-)
-'''
+def preamble() -> str:
+    """The starter agent.py, minus the line telling attendees where to start."""
+    starter = STARTER.read_text()
+    if STARTER_TODO not in starter or CONNECTION_LINE not in starter:
+        raise SystemExit(f"{STARTER} no longer has the lines this script keys on.")
+    return starter.split(STARTER_TODO)[0].rstrip("\n") + "\n"
 
 
-def top_level(source: str, tree: ast.Module, name: str) -> str:
-    """Return the source of the top-level function or assignment called `name`."""
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == name:
-            return ast.get_source_segment(source, node) + "\n"
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == name
-            for target in node.targets
-        ):
-            return ast.get_source_segment(source, node) + "\n"
-    raise KeyError(f"{name} is not defined at the top level of {AGENT.name}")
+def body(source: str) -> str:
+    """Everything in agent.py after the connection string is read."""
+    if CONNECTION_LINE not in source:
+        raise SystemExit(f"{AGENT.name} no longer reads CONNECTION_STRING the usual way.")
+    return source.split(CONNECTION_LINE, 1)[1]
 
 
-def without_category(find_similar_products: str) -> str:
-    """Strip the category pre-filter, for the solution that predates it."""
-    stripped = find_similar_products.replace(
+def node_names(node: ast.stmt) -> set[str]:
+    if isinstance(node, ast.FunctionDef):
+        return {node.name}
+    if isinstance(node, ast.Assign):
+        return {t.id for t in node.targets if isinstance(t, ast.Name)}
+    return set()
+
+
+def without_carts(source: str) -> str:
+    """Strip everything challenge 05 adds."""
+    lines = source.splitlines(keepends=True)
+    drop = set()
+    for node in ast.parse(source).body:
+        names = node_names(node)
+        span = range(node.lineno - 1, node.end_lineno)
+        if names & CART_DEFINITIONS:
+            drop.update(span)
+        elif names & CART_LINES_IN:
+            drop.update(i for i in span if "cart" in lines[i].lower())
+
+    stripped = "".join(line for i, line in enumerate(lines) if i not in drop)
+    # Removing a function leaves its surrounding blank lines behind.
+    return re.sub(r"\n{4,}", "\n\n\n", stripped)
+
+
+def without_category(source: str) -> str:
+    """Strip the category pre-filter that challenge 04 adds."""
+    stripped = source.replace(
         'def find_similar_products(query: str, category: str = "") -> dict:',
         "def find_similar_products(query: str) -> dict:",
     )
@@ -150,73 +119,39 @@ def without_category(find_similar_products: str) -> str:
         stripped,
         flags=re.S,
     )
-    if "category" in stripped:
+    stripped = stripped.replace(CATEGORY_NOTE, "")
+
+    tree = ast.parse(stripped)
+    find = next(
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "find_similar_products"
+    )
+    # Only the function: the prompt legitimately says "product or category".
+    if "category" in ast.get_source_segment(stripped, find) or CATEGORY_NOTE in stripped:
         raise SystemExit(
             "Could not strip the category pre-filter. The markers this script "
-            "keys on in find_similar_products have changed."
+            "keys on in find_similar_products or the prompt have changed."
         )
     return stripped
 
 
 def build() -> dict[str, str]:
     source = AGENT.read_text()
-    tree = ast.parse(source)
+    head = preamble()
 
-    embed = top_level(source, tree, "embed_query")
-    find = top_level(source, tree, "find_similar_products")
-    add = top_level(source, tree, "add_to_cart")
-    total = top_level(source, tree, "calculate_cart_total")
-    instruction = top_level(source, tree, "instruction")
-    root = top_level(source, tree, "root_agent")
-
-    search_only = SEARCH_ONLY_INSTRUCTION + "\n\n" + SEARCH_ONLY_AGENT
+    filtered = without_carts(source)
+    if "cart" in body(filtered).lower():
+        raise SystemExit(
+            "Could not strip the cart tools. Something about carts in agent.py "
+            "is outside the definitions and lines this script removes."
+        )
+    vector = without_category(filtered)
 
     return {
-        "01-bare-agent.py": PREAMBLE + BARE_AGENT,
-        "02-vector-search.py": (
-            PREAMBLE
-            + EMBEDDING
-            + CONSTANTS_SEARCH_ONLY
-            + "\n\n"
-            + embed
-            + "\n"
-            + without_category(find)
-            + "\n\n"
-            + search_only.format(category_note="")
-        ),
-        "03-filtered-search.py": (
-            PREAMBLE
-            + EMBEDDING
-            + CONSTANTS_SEARCH_ONLY
-            + "\n\n"
-            + embed
-            + "\n"
-            + find
-            + "\n\n"
-            + search_only.format(
-                category_note=(
-                    " Pass a category to restrict the search to one section "
-                    "of the store."
-                )
-            )
-        ),
-        "04-cart-tools.py": (
-            PREAMBLE
-            + EMBEDDING
-            + CONSTANTS
-            + "\n\n"
-            + embed
-            + "\n"
-            + find
-            + "\n\n"
-            + add
-            + "\n\n"
-            + total
-            + "\n\n"
-            + instruction
-            + "\n\n"
-            + root
-        ),
+        "01-bare-agent.py": head + "\n" + BARE_AGENT,
+        "02-vector-search.py": head + body(vector),
+        "03-filtered-search.py": head + body(filtered),
+        "04-cart-tools.py": head + body(source),
     }
 
 

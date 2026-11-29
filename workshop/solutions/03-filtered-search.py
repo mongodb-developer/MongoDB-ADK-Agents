@@ -7,38 +7,28 @@ from google.genai import types
 
 from mongodb_groceries_agent.utils import set_env
 
-# set_env puts GOOGLE_API_KEY and CONNECTION_STRING in the environment, so it
-# has to run before anything that reads them.
 PASSKEY = "<ASK YOUR INSTRUCTOR FOR THE PASSKEY>"
 set_env(PASSKEY)
 
+GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY")
 CONNECTION_STRING = os.environ.get("CONNECTION_STRING")
 
+DATABASE_NAME = "grocery_store"
+INVENTORY_COLLECTION_NAME = "inventory"
 # gemini-embedding-2 returns unit-length vectors, which is what lets the index
 # use dotProduct. Both constants must match the ones used to embed the
 # inventory, or queries and products land in different vector spaces.
 EMBEDDING_MODEL = "gemini-embedding-2"
+# The same number as numDimensions in the vector search index
 EMBEDDING_DIMENSIONS = 1536
-
-genai_client = genai.Client()
-
-
-DATABASE_NAME = "grocery_store"
-INVENTORY_COLLECTION_NAME = "inventory"
 
 database_client = pymongo.MongoClient(CONNECTION_STRING)
 inventory_collection = database_client[DATABASE_NAME][INVENTORY_COLLECTION_NAME]
+genai_client = genai.Client()
 
 
 def embed_query(query: str) -> list[float]:
-    """Turn the shopper's words into a vector.
-
-    Args:
-        query: What the shopper asked for.
-
-    Returns:
-        A single embedding.
-    """
+    """Turn the shopper's words into a vector."""
     # This model has no task_type parameter: the task goes in the text. The
     # query prefix pairs with the "title: ... | text: ..." prefix used when the
     # products were embedded.
@@ -48,6 +38,7 @@ def embed_query(query: str) -> list[float]:
         config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIMENSIONS),
     )
     return result.embeddings[0].values
+
 
 def find_similar_products(query: str, category: str = "") -> dict:
     """Search for products semantically similar to the query.
@@ -121,7 +112,6 @@ Additional important instructions:
 
 Remember: you are a professional yet friendly shopping assistant whose goal is to make the user's grocery shopping smooth, efficient, and enjoyable.
 """
-
 
 root_agent = Agent(
     model="gemini-3.5-flash",
