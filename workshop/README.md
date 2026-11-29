@@ -19,7 +19,12 @@ the published tutorial uses, and `git clone && adk web` has to keep working.
 
 Each solution is the same file at a different stage, so maintaining four copies
 by hand means applying every fix four times. They are derived from the finished
-agent instead:
+agent instead. `agent.py` is laid out in the order the track builds it, so each
+earlier stage is `agent.py` with the later challenges' additions removed: the cart
+collection, the cart tools and every prompt or tool-list line about carts, then
+the category pre-filter. **Keep `agent.py` in the track's order**, or the earlier
+stages stop matching what attendees are told to type. The script refuses to write
+a stage that still mentions carts or categories where it shouldn't.
 
 ```bash
 python3 workshop/generate_solutions.py
@@ -32,13 +37,15 @@ The stages map onto the track's challenges:
 
 | Solution | Challenge |
 |---|---|
-| `01-bare-agent.py` | 02: an agent with no tools |
+| `01-bare-agent.py` | 01: an agent with no tools |
+| — | 02: explore the data (no code) |
 | `02-vector-search.py` | 03: `find_similar_products` |
 | `03-filtered-search.py` | 04: category pre-filter |
 | `04-cart-tools.py` | 05: `add_to_cart`, `calculate_cart_total` |
 
-`04-cart-tools.py` is `mongodb_groceries_agent/agent.py` with the passkey
-preamble swapped in; the agent code is identical.
+Every solution starts with `starter/agent.py`, which handles the passkey.
+`04-cart-tools.py` is that preamble followed by `mongodb_groceries_agent/agent.py`;
+the agent code is identical.
 
 ## Placeholders
 

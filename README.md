@@ -129,7 +129,6 @@ http://127.0.0.1:8000 and pick `mongodb_groceries_agent`.
 | Path | What it is |
 |---|---|
 | `mongodb_groceries_agent/agent.py` | The agent and its tools |
-| `mongodb_groceries_agent/embeddings.py` | Embedding helpers shared by the agent and the indexer |
 | `mongodb_groceries_agent/create-embeddings.py` | Embeds the inventory |
 | `mongodb_groceries_agent/create-vector-search-index.py` | Creates the vector search index |
 | `mongodb_groceries_agent/utils.py` | Workshop passkey helper |

@@ -7,11 +7,10 @@ from google.genai import types
 
 from mongodb_groceries_agent.utils import set_env
 
-# set_env puts GOOGLE_API_KEY and CONNECTION_STRING in the environment, so it
-# has to run before anything that reads them.
 PASSKEY = "<ASK YOUR INSTRUCTOR FOR THE PASSKEY>"
 set_env(PASSKEY)
 
+GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY")
 CONNECTION_STRING = os.environ.get("CONNECTION_STRING")
 
 # An agent with no tools at all. It cannot reach the inventory, so watch what it
